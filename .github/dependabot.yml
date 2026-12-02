@@ -25,6 +25,11 @@ updates:
     directory: "/"
     schedule:
       interval: "monthly"
+    groups:
+      codeql:
+        applies-to: version-updates
+        patterns:
+          - "github/codeql-action*"
     commit-message:
       prefix: "chore"
       include: "scope"
