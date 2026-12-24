@@ -3,7 +3,7 @@ package cursorpagination
 import (
 	"errors"
 	"fmt"
-	"reflect"
+	"slices"
 )
 
 var (
@@ -36,14 +36,21 @@ func (c CursorValuesNotValidError) Error() string {
 // It returns true when the target error is a CursorValuesNotValidError (or
 // pointer to) and both slices have the same contents in the same order.
 func (c CursorValuesNotValidError) Is(target error) bool {
+	var targetError CursorValuesNotValidError
+
 	switch t := target.(type) {
 	case CursorValuesNotValidError:
-		return reflect.DeepEqual(c.CursorsHaveValues, t.CursorsHaveValues) &&
-			reflect.DeepEqual(c.CursorsNilValue, t.CursorsNilValue)
+		targetError = t
 	case *CursorValuesNotValidError:
-		return reflect.DeepEqual(c.CursorsHaveValues, t.CursorsHaveValues) &&
-			reflect.DeepEqual(c.CursorsNilValue, t.CursorsNilValue)
+		if t == nil {
+			return false
+		}
+
+		targetError = *t
 	default:
 		return false
 	}
+
+	return slices.Equal(c.CursorsHaveValues, targetError.CursorsHaveValues) &&
+		slices.Equal(c.CursorsNilValue, targetError.CursorsNilValue)
 }

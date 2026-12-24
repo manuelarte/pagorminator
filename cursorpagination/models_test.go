@@ -163,6 +163,70 @@ func TestSetTotalElements(t *testing.T) {
 	}
 }
 
+func TestCursorValuesNotValidErrorIs(t *testing.T) {
+	t.Parallel()
+
+	err := CursorValuesNotValidError{
+		CursorsHaveValues: []string{"id"},
+		CursorsNilValue:   []string{"price"},
+	}
+	matchingTarget := CursorValuesNotValidError{
+		CursorsHaveValues: []string{"id"},
+		CursorsNilValue:   []string{"price"},
+	}
+
+	var nilTarget *CursorValuesNotValidError
+
+	tests := map[string]struct {
+		target error
+		want   bool
+	}{
+		"matching value": {
+			target: matchingTarget,
+			want:   true,
+		},
+		"matching pointer": {
+			target: &matchingTarget,
+			want:   true,
+		},
+		"nil pointer": {
+			target: nilTarget,
+			want:   false,
+		},
+		"non-matching value": {
+			target: CursorValuesNotValidError{CursorsHaveValues: []string{"code"}},
+			want:   false,
+		},
+		"empty and nil slices": {
+			target: CursorValuesNotValidError{
+				CursorsHaveValues: []string{},
+				CursorsNilValue:   []string{},
+			},
+			want: false,
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := errors.Is(err, test.target); got != test.want {
+				t.Errorf("errors.Is(%v, %v) = %v, want %v", err, test.target, got, test.want)
+			}
+		})
+	}
+
+	if !errors.Is(
+		CursorValuesNotValidError{},
+		CursorValuesNotValidError{
+			CursorsHaveValues: []string{},
+			CursorsNilValue:   []string{},
+		},
+	) {
+		t.Error("errors.Is should treat nil and empty slices as equal")
+	}
+}
+
 func TestGetCursorsClone(t *testing.T) {
 	t.Parallel()
 
