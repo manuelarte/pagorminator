@@ -11,8 +11,10 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/manuelarte/pagorminator/cursorpagination"
+	"github.com/manuelarte/pagorminator/internal"
 	"github.com/manuelarte/pagorminator/pagepagination"
 	"github.com/manuelarte/pagorminator/pageshared"
 )
@@ -1496,6 +1498,172 @@ func TestPaginationQuotesColumnNames(t *testing.T) {
 	if !strings.Contains(pageSQL, "ORDER BY "+quotedColumn.String()) {
 		t.Fatalf("sort column name was not quoted as a single identifier: %q", pageSQL)
 	}
+}
+
+func TestRemoveExpressionCursorDirect(t *testing.T) {
+	t.Parallel()
+
+	cursor := clauseExpressionCursor(t)
+
+	filtered, removed, keep := removeExpression(cursor)
+	if !removed || keep || filtered != nil {
+		t.Fatalf("removeExpression() = (%v, %v, %v), want (nil, true, false)", filtered, removed, keep)
+	}
+}
+
+func TestRemoveExpressionCursorPointer(t *testing.T) {
+	t.Parallel()
+
+	cursor := clauseExpressionCursor(t)
+	cursorPointer := &cursor
+
+	filtered, removed, keep := removeExpression(cursorPointer)
+	if !removed || keep || filtered != nil {
+		t.Fatalf("removeExpression() = (%v, %v, %v), want (nil, true, false)", filtered, removed, keep)
+	}
+}
+
+func TestRemoveExpressionNested(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		expression    clause.Expression
+		wantRemoved   bool
+		wantExprCount int
+	}{
+		"and mixed": {
+			expression: clause.AndConditions{Exprs: []clause.Expression{
+				clause.Eq{Column: "code", Value: "A"},
+				clauseExpressionCursor(t),
+			}},
+			wantRemoved:   true,
+			wantExprCount: 1,
+		},
+		"or mixed": {
+			expression: clause.OrConditions{Exprs: []clause.Expression{
+				clause.Gt{Column: "id", Value: 1},
+				clauseExpressionCursor(t),
+			}},
+			wantRemoved:   true,
+			wantExprCount: 1,
+		},
+		"not mixed": {
+			expression: clause.NotConditions{Exprs: []clause.Expression{
+				clause.Eq{Column: "code", Value: "A"},
+				clauseExpressionCursor(t),
+			}},
+			wantRemoved:   true,
+			wantExprCount: 1,
+		},
+		"and cursor only": {
+			expression: clause.AndConditions{Exprs: []clause.Expression{
+				clauseExpressionCursor(t),
+			}},
+			wantRemoved:   true,
+			wantExprCount: 0,
+		},
+		"nested cursor": {
+			expression: clause.AndConditions{Exprs: []clause.Expression{
+				clause.OrConditions{Exprs: []clause.Expression{
+					clause.Eq{Column: "code", Value: "A"},
+					clauseExpressionCursor(t),
+				}},
+			}},
+			wantRemoved:   true,
+			wantExprCount: 1,
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			filtered, removed, keep := removeExpression(test.expression)
+			if removed != test.wantRemoved {
+				t.Fatalf("removed = %v, want %v", removed, test.wantRemoved)
+			}
+
+			if test.wantExprCount == 0 {
+				if keep || filtered != nil {
+					t.Fatalf("filtered = (%v, %v), want (nil, false)", filtered, keep)
+				}
+
+				return
+			}
+
+			if !keep {
+				t.Fatalf("keep = false, want true")
+			}
+
+			switch expression := filtered.(type) {
+			case clause.AndConditions:
+				if len(expression.Exprs) != test.wantExprCount {
+					t.Fatalf("expression count = %d, want %d", len(expression.Exprs), test.wantExprCount)
+				}
+			case clause.OrConditions:
+				if len(expression.Exprs) != test.wantExprCount {
+					t.Fatalf("expression count = %d, want %d", len(expression.Exprs), test.wantExprCount)
+				}
+			case clause.NotConditions:
+				if len(expression.Exprs) != test.wantExprCount {
+					t.Fatalf("expression count = %d, want %d", len(expression.Exprs), test.wantExprCount)
+				}
+			}
+		})
+	}
+}
+
+func TestRemoveCursorWhereExprNoExpressions(t *testing.T) {
+	t.Parallel()
+
+	filtered, removed := removeCursorWhereExpr([]clause.Expression{
+		clauseExpressionCursor(t),
+	})
+	if removed != true {
+		t.Fatalf("removed = false, want true")
+	}
+
+	if len(filtered) != 0 {
+		t.Fatalf("filtered expression count = %d, want 0", len(filtered))
+	}
+}
+
+func TestRemoveCursorWhereClauseFromCountSQL(t *testing.T) {
+	t.Parallel()
+
+	db := setupDB(t).Session(&gorm.Session{DryRun: true})
+	cursorRequest := cursorpagination.Must(1, cursorpagination.Asc("id", 1))
+
+	tx := db.Model(&TestStruct{}).Clauses(cursorRequest).Where("code = ?", "A")
+	if tx.Error != nil {
+		t.Fatalf("failed to build cursor query: %v", tx.Error)
+	}
+
+	PaGorminator{}.removeCursorWhereClause(tx)
+	delete(tx.Statement.Clauses, "LIMIT")
+	delete(tx.Statement.Clauses, "OFFSET")
+
+	var count int64
+
+	tx = tx.Count(&count)
+
+	sql := tx.Statement.SQL.String()
+	if strings.Contains(sql, "`id`") {
+		t.Fatalf("count SQL still contains cursor condition: %q", sql)
+	}
+
+	if !strings.Contains(sql, "code = ?") {
+		t.Fatalf("count SQL removed non-cursor condition: %q", sql)
+	}
+}
+
+func clauseExpressionCursor(t *testing.T) internal.CursorWhereExpression {
+	t.Helper()
+
+	return internal.NewCursorWhereExpression(clause.Gt{
+		Column: "id",
+		Value:  1,
+	})
 }
 
 func setupDB(t *testing.T) *gorm.DB {

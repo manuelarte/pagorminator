@@ -2,6 +2,8 @@ package internal
 
 import "gorm.io/gorm/clause"
 
+var _ clause.Expression = new(CursorWhereExpression)
+
 // CursorWhereExpression marks the cursor condition so count queries can remove it.
 type CursorWhereExpression struct {
 	expression clause.Expression

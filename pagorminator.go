@@ -78,7 +78,9 @@ func (p PaGorminator) removeCursorWhereClause(tx *gorm.DB) {
 		return
 	}
 
-	if _, ok := cursorWhereRaw.(internal.CursorWhereExpression); !ok {
+	switch cursorWhereRaw.(type) {
+	case internal.CursorWhereExpression, *internal.CursorWhereExpression:
+	default:
 		return
 	}
 
@@ -130,7 +132,8 @@ func removeCursorWhereExpr(
 func removeExpression(
 	expression clause.Expression,
 ) (clause.Expression, bool, bool) {
-	if _, ok := expression.(internal.CursorWhereExpression); ok {
+	switch expression.(type) {
+	case internal.CursorWhereExpression, *internal.CursorWhereExpression:
 		return nil, true, false
 	}
 
