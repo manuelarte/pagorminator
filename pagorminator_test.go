@@ -1505,9 +1505,9 @@ func TestRemoveExpressionCursorDirect(t *testing.T) {
 
 	cursor := clauseExpressionCursor(t)
 
-	filtered, removed, keep := removeExpression(cursor)
-	if !removed || keep || filtered != nil {
-		t.Fatalf("removeExpression() = (%v, %v, %v), want (nil, true, false)", filtered, removed, keep)
+	filtered, result := removeExpression(cursor)
+	if !result.removed || result.keep || filtered != nil {
+		t.Fatalf("removeExpression() = (%v, %+v), want (nil, {removed:true keep:false})", filtered, result)
 	}
 }
 
@@ -1517,9 +1517,9 @@ func TestRemoveExpressionCursorPointer(t *testing.T) {
 	cursor := clauseExpressionCursor(t)
 	cursorPointer := &cursor
 
-	filtered, removed, keep := removeExpression(cursorPointer)
-	if !removed || keep || filtered != nil {
-		t.Fatalf("removeExpression() = (%v, %v, %v), want (nil, true, false)", filtered, removed, keep)
+	filtered, result := removeExpression(cursorPointer)
+	if !result.removed || result.keep || filtered != nil {
+		t.Fatalf("removeExpression() = (%v, %+v), want (nil, {removed:true keep:false})", filtered, result)
 	}
 }
 
@@ -1578,20 +1578,20 @@ func TestRemoveExpressionNested(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			filtered, removed, keep := removeExpression(test.expression)
-			if removed != test.wantRemoved {
-				t.Fatalf("removed = %v, want %v", removed, test.wantRemoved)
+			filtered, result := removeExpression(test.expression)
+			if result.removed != test.wantRemoved {
+				t.Fatalf("removed = %v, want %v", result.removed, test.wantRemoved)
 			}
 
 			if test.wantExprCount == 0 {
-				if keep || filtered != nil {
-					t.Fatalf("filtered = (%v, %v), want (nil, false)", filtered, keep)
+				if result.keep || filtered != nil {
+					t.Fatalf("filtered = (%v, %+v), want (nil, keep:false)", filtered, result)
 				}
 
 				return
 			}
 
-			if !keep {
+			if !result.keep {
 				t.Fatalf("keep = false, want true")
 			}
 

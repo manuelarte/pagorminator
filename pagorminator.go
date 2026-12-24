@@ -109,6 +109,11 @@ func (p PaGorminator) removeCursorWhereClause(tx *gorm.DB) {
 	tx.Statement.Clauses["WHERE"] = whereClause
 }
 
+type cursorWhereRemovalResult struct {
+	removed bool
+	keep    bool
+}
+
 func removeCursorWhereExpr(
 	expressions []clause.Expression,
 ) ([]clause.Expression, bool) {
@@ -116,12 +121,12 @@ func removeCursorWhereExpr(
 	removedAny := false
 
 	for _, expression := range expressions {
-		filteredExpression, removed, keep := removeExpression(expression)
-		if removed {
+		filteredExpression, removeAndKeep := removeExpression(expression)
+		if removeAndKeep.removed {
 			removedAny = true
 		}
 
-		if keep {
+		if removeAndKeep.keep {
 			filteredExpressions = append(filteredExpressions, filteredExpression)
 		}
 	}
@@ -131,55 +136,55 @@ func removeCursorWhereExpr(
 
 func removeExpression(
 	expression clause.Expression,
-) (clause.Expression, bool, bool) {
+) (clause.Expression, cursorWhereRemovalResult) {
 	switch expression.(type) {
 	case internal.CursorWhereExpression, *internal.CursorWhereExpression:
-		return nil, true, false
+		return nil, cursorWhereRemovalResult{removed: true, keep: false}
 	}
 
 	switch expressionTyped := expression.(type) {
 	case clause.AndConditions:
 		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs)
 		if !removed {
-			return expressionTyped, false, true
+			return expressionTyped, cursorWhereRemovalResult{keep: true}
 		}
 
 		if len(filteredExpressions) == 0 {
-			return nil, true, false
+			return nil, cursorWhereRemovalResult{removed: true}
 		}
 
 		expressionTyped.Exprs = filteredExpressions
 
-		return expressionTyped, true, true
+		return expressionTyped, cursorWhereRemovalResult{removed: true, keep: true}
 	case clause.OrConditions:
 		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs)
 		if !removed {
-			return expressionTyped, false, true
+			return expressionTyped, cursorWhereRemovalResult{keep: true}
 		}
 
 		if len(filteredExpressions) == 0 {
-			return nil, true, false
+			return nil, cursorWhereRemovalResult{removed: true}
 		}
 
 		expressionTyped.Exprs = filteredExpressions
 
-		return expressionTyped, true, true
+		return expressionTyped, cursorWhereRemovalResult{removed: true, keep: true}
 	case clause.NotConditions:
 		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs)
 		if !removed {
-			return expressionTyped, false, true
+			return expressionTyped, cursorWhereRemovalResult{keep: true}
 		}
 
 		if len(filteredExpressions) == 0 {
-			return nil, true, false
+			return nil, cursorWhereRemovalResult{removed: true}
 		}
 
 		expressionTyped.Exprs = filteredExpressions
 
-		return expressionTyped, true, true
+		return expressionTyped, cursorWhereRemovalResult{removed: true, keep: true}
 	}
 
-	return expression, false, true
+	return expression, cursorWhereRemovalResult{keep: true}
 }
 
 func (p PaGorminator) cursorNext(db *gorm.DB) {
