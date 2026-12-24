@@ -8,7 +8,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/manuelarte/pagorminator/cursorpagination"
-	"github.com/manuelarte/pagorminator/pagegeneric"
+	"github.com/manuelarte/pagorminator/pageshared"
 )
 
 const (
@@ -72,22 +72,12 @@ func (p PaGorminator) count(db *gorm.DB) {
 }
 
 func (p PaGorminator) removeCursorWhereClause(tx *gorm.DB) {
-	cursorWhereSQLRaw, hasCursorWhereSQL := tx.Get(pagegeneric.PagorminatorCursorWhereSQL)
-	if !hasCursorWhereSQL {
+	cursorWhereRaw, hasCursorWhere := tx.Get(pageshared.PagorminatorCursorWhereClause)
+	if !hasCursorWhere {
 		return
 	}
 
-	cursorWhereSQL, ok := cursorWhereSQLRaw.(string)
-	if !ok || cursorWhereSQL == "" {
-		return
-	}
-
-	cursorWhereVarsRaw, hasCursorWhereVars := tx.Get(pagegeneric.PagorminatorCursorWhereVars)
-	if !hasCursorWhereVars {
-		return
-	}
-
-	cursorWhereVars, ok := cursorWhereVarsRaw.([]any)
+	cursorWhere, ok := cursorWhereRaw.(clause.Expression)
 	if !ok {
 		return
 	}
@@ -102,7 +92,7 @@ func (p PaGorminator) removeCursorWhereClause(tx *gorm.DB) {
 		return
 	}
 
-	filteredExpressions, removed := removeCursorWhereExpr(where.Exprs, cursorWhereSQL, cursorWhereVars)
+	filteredExpressions, removed := removeCursorWhereExpr(where.Exprs, cursorWhere)
 	if !removed {
 		return
 	}
@@ -119,14 +109,13 @@ func (p PaGorminator) removeCursorWhereClause(tx *gorm.DB) {
 
 func removeCursorWhereExpr(
 	expressions []clause.Expression,
-	cursorWhereSQL string,
-	cursorWhereVars []any,
+	cursorWhere clause.Expression,
 ) ([]clause.Expression, bool) {
 	filteredExpressions := make([]clause.Expression, 0, len(expressions))
 	removedAny := false
 
 	for _, expression := range expressions {
-		filteredExpression, removed, keep := removeExpression(expression, cursorWhereSQL, cursorWhereVars)
+		filteredExpression, removed, keep := removeExpression(expression, cursorWhere)
 		if removed {
 			removedAny = true
 		}
@@ -141,16 +130,15 @@ func removeCursorWhereExpr(
 
 func removeExpression(
 	expression clause.Expression,
-	cursorWhereSQL string,
-	cursorWhereVars []any,
+	cursorWhere clause.Expression,
 ) (clause.Expression, bool, bool) {
+	if reflect.DeepEqual(expression, cursorWhere) {
+		return nil, true, false
+	}
+
 	switch expressionTyped := expression.(type) {
-	case clause.Expr:
-		if expressionTyped.SQL == cursorWhereSQL && reflect.DeepEqual(expressionTyped.Vars, cursorWhereVars) {
-			return nil, true, false
-		}
 	case clause.AndConditions:
-		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs, cursorWhereSQL, cursorWhereVars)
+		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs, cursorWhere)
 		if !removed {
 			return expressionTyped, false, true
 		}
@@ -163,7 +151,7 @@ func removeExpression(
 
 		return expressionTyped, true, true
 	case clause.OrConditions:
-		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs, cursorWhereSQL, cursorWhereVars)
+		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs, cursorWhere)
 		if !removed {
 			return expressionTyped, false, true
 		}
@@ -176,7 +164,7 @@ func removeExpression(
 
 		return expressionTyped, true, true
 	case clause.NotConditions:
-		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs, cursorWhereSQL, cursorWhereVars)
+		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs, cursorWhere)
 		if !removed {
 			return expressionTyped, false, true
 		}
@@ -249,7 +237,7 @@ func (p PaGorminator) cursorNext(db *gorm.DB) {
 }
 
 func (p PaGorminator) getPageRequest(db *gorm.DB) (Pagination, bool) {
-	value, hasPagorminatorClause := db.Get(pagegeneric.PagorminatorClause)
+	value, hasPagorminatorClause := db.Get(pageshared.PagorminatorClause)
 	if !hasPagorminatorClause {
 		return nil, false
 	}

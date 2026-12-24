@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -12,8 +13,8 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/manuelarte/pagorminator/cursorpagination"
-	"github.com/manuelarte/pagorminator/pagegeneric"
 	"github.com/manuelarte/pagorminator/pagepagination"
+	"github.com/manuelarte/pagorminator/pageshared"
 )
 
 func TestNoWhere(t *testing.T) {
@@ -160,11 +161,11 @@ func TestSortNoWhere(t *testing.T) {
 			toMigrate: []*TestStruct{
 				{Model: gorm.Model{ID: 1}, Code: "1", Price: 1}, {Model: gorm.Model{ID: 2}, Code: "2", Price: 2},
 			},
-			pageRequest: pagepagination.Must(1, 1, pagegeneric.Asc("id")),
+			pageRequest: pagepagination.Must(1, 1, pageshared.Asc("id")),
 			wantPage: &wantPagePagination{
 				page:             1,
 				size:             1,
-				sort:             []pagegeneric.Order{pagegeneric.Asc("id")},
+				sort:             []pageshared.Order{pageshared.Asc("id")},
 				totalElements:    2,
 				totalElementsSet: true,
 			},
@@ -183,11 +184,11 @@ func TestSortNoWhere(t *testing.T) {
 			toMigrate: []*TestStruct{
 				{Code: "1", Price: 1}, {Code: "2", Price: 2},
 			},
-			pageRequest: pagepagination.Must(1, 1, pagegeneric.Desc("id")),
+			pageRequest: pagepagination.Must(1, 1, pageshared.Desc("id")),
 			wantPage: &wantPagePagination{
 				page:             1,
 				size:             1,
-				sort:             []pagegeneric.Order{pagegeneric.Desc("id")},
+				sort:             []pageshared.Order{pageshared.Desc("id")},
 				totalElements:    2,
 				totalElementsSet: true,
 			},
@@ -208,11 +209,11 @@ func TestSortNoWhere(t *testing.T) {
 				{Model: gorm.Model{ID: 2}, Code: "2", Price: 2},
 				{Model: gorm.Model{ID: 11}, Code: "1", Price: 11},
 			},
-			pageRequest: pagepagination.Must(0, 5, pagegeneric.Asc("code"), pagegeneric.Desc("price")),
+			pageRequest: pagepagination.Must(0, 5, pageshared.Asc("code"), pageshared.Desc("price")),
 			wantPage: &wantPagePagination{
 				page:             0,
 				size:             5,
-				sort:             []pagegeneric.Order{pagegeneric.Asc("code"), pagegeneric.Desc("price")},
+				sort:             []pageshared.Order{pageshared.Asc("code"), pageshared.Desc("price")},
 				totalElements:    3,
 				totalElementsSet: true,
 			},
@@ -408,11 +409,11 @@ func TestSortWhere(t *testing.T) {
 				{Model: gorm.Model{ID: 4}, Code: "4", Price: 200},
 			},
 			where:       "price > 50",
-			pageRequest: pagepagination.Must(0, 1, pagegeneric.Asc("price")),
+			pageRequest: pagepagination.Must(0, 1, pageshared.Asc("price")),
 			wantPage: &wantPagePagination{
 				page:             0,
 				size:             1,
-				sort:             []pagegeneric.Order{pagegeneric.Asc("price")},
+				sort:             []pageshared.Order{pageshared.Asc("price")},
 				totalElements:    2,
 				totalElementsSet: true,
 			},
@@ -435,11 +436,11 @@ func TestSortWhere(t *testing.T) {
 				{Model: gorm.Model{ID: 4}, Code: "4", Price: 200},
 			},
 			where:       "price > 50",
-			pageRequest: pagepagination.Must(0, 1, pagegeneric.Desc("price")),
+			pageRequest: pagepagination.Must(0, 1, pageshared.Desc("price")),
 			wantPage: &wantPagePagination{
 				page:             0,
 				size:             1,
-				sort:             []pagegeneric.Order{pagegeneric.Desc("price")},
+				sort:             []pageshared.Order{pageshared.Desc("price")},
 				totalElements:    2,
 				totalElementsSet: true,
 			},
@@ -1462,6 +1463,41 @@ func TestCursorPaginationTotalElementsIgnoreCursorWhere(t *testing.T) {
 	comparePaginations(t, pageRequest, wantPage)
 }
 
+func TestPaginationQuotesColumnNames(t *testing.T) {
+	t.Parallel()
+
+	db := setupDB(t).Session(&gorm.Session{DryRun: true})
+	columnName := "code DESC, id"
+
+	var quotedColumn strings.Builder
+	db.QuoteTo(&quotedColumn, columnName)
+
+	cursorRequest := cursorpagination.Must(1, cursorpagination.Asc(columnName, "value"))
+
+	cursorTx := db.Clauses(cursorRequest).Find(&[]*TestStruct{})
+	if cursorTx.Error != nil {
+		t.Fatalf("failed to build cursor query: %v", cursorTx.Error)
+	}
+
+	cursorSQL := cursorTx.Statement.SQL.String()
+	if !strings.Contains(cursorSQL, quotedColumn.String()+" > ?") ||
+		!strings.Contains(cursorSQL, "ORDER BY "+quotedColumn.String()) {
+		t.Fatalf("column name was not quoted as a single identifier: %q", cursorSQL)
+	}
+
+	pageRequest := pagepagination.Must(0, 1, pageshared.Asc(columnName))
+
+	pageTx := db.Clauses(pageRequest).Find(&[]*TestStruct{})
+	if pageTx.Error != nil {
+		t.Fatalf("failed to build offset query: %v", pageTx.Error)
+	}
+
+	pageSQL := pageTx.Statement.SQL.String()
+	if !strings.Contains(pageSQL, "ORDER BY "+quotedColumn.String()) {
+		t.Fatalf("sort column name was not quoted as a single identifier: %q", pageSQL)
+	}
+}
+
 func setupDB(t *testing.T) *gorm.DB {
 	t.Helper()
 
@@ -1563,7 +1599,7 @@ type (
 	wantPagePagination struct {
 		page             int
 		size             int
-		sort             []pagegeneric.Order
+		sort             []pageshared.Order
 		totalElements    int64
 		totalElementsSet bool
 	}

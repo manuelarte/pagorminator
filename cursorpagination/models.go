@@ -5,14 +5,14 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/manuelarte/pagorminator/pagegeneric"
+	"github.com/manuelarte/pagorminator/pageshared"
 )
 
 type (
 	// Cursor represents a cursor.
 	//go:structinit
 	Cursor struct {
-		order pagegeneric.Order
+		order pageshared.Order
 		value any
 	}
 
@@ -58,7 +58,7 @@ func New(size int, cursors ...Cursor) (*Pagination, error) {
 
 	for _, cursor := range cursors {
 		switch cursor.order.(type) {
-		case pagegeneric.Asc, pagegeneric.Desc:
+		case pageshared.Asc, pageshared.Desc:
 			column := cursor.Column()
 			if cursor.value == nil {
 				hasNilValue = append(hasNilValue, column)
@@ -127,7 +127,7 @@ func (p *Pagination) SetTotalElements(totalElements int64) error {
 	defer p.mu.Unlock()
 
 	if totalElements < 0 {
-		return pagegeneric.TotalElementsNotValidError{TotalElements: totalElements}
+		return pageshared.TotalElementsNotValidError{TotalElements: totalElements}
 	}
 
 	p.totalElementsSet = true
@@ -167,23 +167,23 @@ func (p *Pagination) SetLatestQueryValues(latestLen int, latestCursorValues map[
 // Errors:
 //   - pagegeneric.PreviousCursorValuesNotSet if the latest values from the query were not set.
 //   - pagegeneric.NoNextPage if there is no next page.
-func (p *Pagination) Next() (*Pagination, pagegeneric.PrevNextPossible) {
+func (p *Pagination) Next() (*Pagination, pageshared.PrevNextPossible) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 
 	if !p.latestCursorValuesSet {
-		return nil, pagegeneric.PreviousCursorValuesNotSet
+		return nil, pageshared.PreviousCursorValuesNotSet
 	}
 
 	if p.size <= 0 || p.latestLen <= 0 || p.latestLen < p.size {
-		return nil, pagegeneric.NoNextPage
+		return nil, pageshared.NoNextPage
 	}
 
 	newCursors := make([]Cursor, len(p.cursors))
 	for i, c := range p.cursors {
 		value, exists := p.latestCursorValues[c.Column()]
 		if !exists {
-			return nil, pagegeneric.PreviousCursorValuesNotSet
+			return nil, pageshared.PreviousCursorValuesNotSet
 		}
 
 		newCursors[i] = Cursor{
@@ -197,15 +197,15 @@ func (p *Pagination) Next() (*Pagination, pagegeneric.PrevNextPossible) {
 
 // Asc creates an ascending cursor for a column.
 func Asc(column string, value any) Cursor {
-	return newCursor(pagegeneric.Asc(column), value)
+	return newCursor(pageshared.Asc(column), value)
 }
 
 // Desc creates a descending cursor for a column.
 func Desc(column string, value any) Cursor {
-	return newCursor(pagegeneric.Desc(column), value)
+	return newCursor(pageshared.Desc(column), value)
 }
 
-func newCursor(order pagegeneric.Order, value any) Cursor {
+func newCursor(order pageshared.Order, value any) Cursor {
 	return Cursor{order: order, value: value}
 }
 
@@ -220,6 +220,6 @@ func (c Cursor) Value() any {
 }
 
 // Order returns the order definition of a cursor.
-func (c Cursor) Order() pagegeneric.Order {
+func (c Cursor) Order() pageshared.Order {
 	return c.order
 }

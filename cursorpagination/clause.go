@@ -1,28 +1,30 @@
 package cursorpagination
 
 import (
-	"strings"
-
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"github.com/manuelarte/pagorminator/pagegeneric"
+	"github.com/manuelarte/pagorminator/pageshared"
 )
 
 // ModifyStatement Modify the query clause to apply cursor pagination.
 func (p *Pagination) ModifyStatement(stm *gorm.Statement) {
 	tx := stm.DB
-	tx.Set(pagegeneric.PagorminatorClause, p)
+	tx.Set(pageshared.PagorminatorClause, p)
 
 	if p.hasCursorValues() {
-		cursorWhereSQL, cursorVars := p.buildCursorWhere()
-		tx.Set(pagegeneric.PagorminatorCursorWhereSQL, cursorWhereSQL)
-		tx.Set(pagegeneric.PagorminatorCursorWhereVars, cursorVars)
-		tx = tx.Where(cursorWhereSQL, cursorVars...)
+		cursorWhereClause := p.buildCursorWhere()
+		tx.Set(pageshared.PagorminatorCursorWhereClause, cursorWhereClause)
+		tx = tx.Where(cursorWhereClause)
 	}
 
 	if len(p.cursors) > 0 {
-		tx = tx.Order(p.sortString())
+		sort := make(pageshared.Sort, len(p.cursors))
+		for i, cursor := range p.cursors {
+			sort[i] = cursor.Order()
+		}
+
+		tx.Clauses(sort.GormClause())
 	}
 
 	if p.size > 0 {
@@ -35,60 +37,45 @@ func (p *Pagination) Build(_ clause.Builder) {
 	// method needed to implement interface [clause.Expression]
 }
 
-func (p *Pagination) buildCursorWhere() (string, []any) {
-	var (
-		whereSQL strings.Builder
-		vars     = make([]any, 0, len(p.cursors)*len(p.cursors))
-	)
-
+func (p *Pagination) buildCursorWhere() clause.Expression {
+	conditions := make([]clause.Expression, len(p.cursors))
 	for i := range p.cursors {
-		if i > 0 {
-			whereSQL.WriteString(" OR ")
-		}
-
-		whereSQL.WriteString("(")
-
+		andConditions := make([]clause.Expression, 0, i+1)
 		for j := range i {
-			if j > 0 {
-				whereSQL.WriteString(" AND ")
-			}
-
-			whereSQL.WriteString(p.cursors[j].Column())
-			whereSQL.WriteString(" = ?")
-
-			vars = append(vars, p.cursors[j].value)
+			andConditions = append(andConditions, clause.Eq{
+				Column: pageshared.GormColumn(p.cursors[j].Column()),
+				Value:  p.cursors[j].value,
+			})
 		}
 
-		if i > 0 {
-			whereSQL.WriteString(" AND ")
-		}
-
-		whereSQL.WriteString(p.cursors[i].Column())
-
+		column := pageshared.GormColumn(p.cursors[i].Column())
 		switch p.cursors[i].order.(type) {
-		case pagegeneric.Asc:
-			whereSQL.WriteString(" > ?")
-		case pagegeneric.Desc:
-			whereSQL.WriteString(" < ?")
+		case pageshared.Asc:
+			andConditions = append(andConditions, clause.Gt{
+				Column: column,
+				Value:  p.cursors[i].value,
+			})
+		case pageshared.Desc:
+			andConditions = append(andConditions, clause.Lt{
+				Column: column,
+				Value:  p.cursors[i].value,
+			})
 		}
 
-		vars = append(vars, p.cursors[i].value)
-
-		whereSQL.WriteString(")")
+		if len(andConditions) == 1 {
+			conditions[i] = andConditions[0]
+		} else {
+			conditions[i] = clause.AndConditions{Exprs: andConditions}
+		}
 	}
 
-	return whereSQL.String(), vars
+	if len(conditions) == 1 {
+		return conditions[0]
+	}
+
+	return clause.OrConditions{Exprs: conditions}
 }
 
 func (p *Pagination) hasCursorValues() bool {
 	return len(p.cursors) > 0 && p.cursors[0].value != nil
-}
-
-func (p *Pagination) sortString() string {
-	orderStrings := make([]string, len(p.cursors))
-	for i, cursor := range p.cursors {
-		orderStrings[i] = cursor.order.GormString()
-	}
-
-	return strings.Join(orderStrings, ", ")
 }

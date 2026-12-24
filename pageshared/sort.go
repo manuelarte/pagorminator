@@ -1,8 +1,10 @@
-package pagegeneric
+package pageshared
 
 import (
 	"fmt"
 	"strings"
+
+	"gorm.io/gorm/clause"
 )
 
 var (
@@ -52,6 +54,15 @@ func (d Desc) GormString() string {
 
 func (d Desc) order() {}
 
+// GormColumn converts a column name into a GORM column, supporting table-qualified names.
+func GormColumn(name string) clause.Column {
+	if table, column, ok := strings.Cut(name, "."); ok {
+		return clause.Column{Table: table, Name: column}
+	}
+
+	return clause.Column{Name: name}
+}
+
 // NewSort Creates sort (slices of [Order]).
 func NewSort(orders ...Order) Sort {
 	return orders
@@ -70,4 +81,23 @@ func (s Sort) String() string {
 	}
 
 	return strings.Join(orderStrings, ", ")
+}
+
+// GormClause returns an ORDER BY clause with quoted column names.
+func (s Sort) GormClause() clause.OrderBy {
+	columns := make([]clause.OrderByColumn, len(s))
+	for i, order := range s {
+		columns[i] = clause.OrderByColumn{
+			Column: GormColumn(order.Column()),
+			Desc:   isDescending(order),
+		}
+	}
+
+	return clause.OrderBy{Columns: columns}
+}
+
+func isDescending(order Order) bool {
+	_, descending := order.(Desc)
+
+	return descending
 }

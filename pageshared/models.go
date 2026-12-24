@@ -1,4 +1,4 @@
-package pagegeneric
+package pageshared
 
 const (
 	// NoNextPage is a constant that represents that there is no next page.
