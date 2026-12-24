@@ -1657,6 +1657,87 @@ func TestRemoveCursorWhereClauseFromCountSQL(t *testing.T) {
 	}
 }
 
+func FuzzRemoveCursorWhereExpr(f *testing.F) {
+	f.Add(uint8(0), uint8(0), false, false)
+	f.Add(uint8(1), uint8(1), true, true)
+	f.Add(uint8(3), uint8(2), true, false)
+
+	f.Fuzz(func(t *testing.T, depth, kind uint8, cursorAtLeaf, usePointer bool) {
+		depth %= 5
+		expression := fuzzWhereExpression(depth, kind, cursorAtLeaf, usePointer)
+
+		filtered, removed := removeCursorWhereExpr([]clause.Expression{expression})
+
+		if removed != containsCursorWhereExpression(expression) {
+			t.Fatalf("removed = %v, want %v", removed, containsCursorWhereExpression(expression))
+		}
+
+		if containsCursorWhereExpression(filtered) {
+			t.Fatalf("filtered expressions still contain cursor wrapper: %#v", filtered)
+		}
+	})
+}
+
+func fuzzWhereExpression(
+	depth uint8,
+	kind uint8,
+	cursorAtLeaf bool,
+	usePointer bool,
+) clause.Expression {
+	if depth == 0 {
+		if cursorAtLeaf {
+			cursor := internal.NewCursorWhereExpression(clause.Eq{
+				Column: "fuzz_id",
+				Value:  1,
+			})
+			if usePointer {
+				return &cursor
+			}
+
+			return cursor
+		}
+
+		return clause.Eq{Column: "fuzz_code", Value: "A"}
+	}
+
+	left := fuzzWhereExpression(depth-1, kind, cursorAtLeaf, usePointer)
+	right := fuzzWhereExpression(depth-1, kind+1, !cursorAtLeaf, usePointer)
+
+	switch kind % 3 {
+	case 0:
+		return clause.AndConditions{Exprs: []clause.Expression{left, right}}
+	case 1:
+		return clause.OrConditions{Exprs: []clause.Expression{left, right}}
+	default:
+		return clause.NotConditions{Exprs: []clause.Expression{left, right}}
+	}
+}
+
+func containsCursorWhereExpression(expressions any) bool {
+	switch expression := expressions.(type) {
+	case nil:
+		return false
+	case internal.CursorWhereExpression:
+		return true
+	case *internal.CursorWhereExpression:
+		return true
+	case []clause.Expression:
+		for _, item := range expression {
+			if containsCursorWhereExpression(item) {
+				return true
+			}
+		}
+	case clause.AndConditions:
+		return containsCursorWhereExpression(expression.Exprs)
+	case clause.OrConditions:
+		return containsCursorWhereExpression(expression.Exprs)
+	case clause.NotConditions:
+		return containsCursorWhereExpression(expression.Exprs)
+	}
+
+	return false
+}
+
 func clauseExpressionCursor(t *testing.T) internal.CursorWhereExpression {
 	t.Helper()
 

@@ -1,4 +1,4 @@
-.PHONY: help tidy t test fmt lint tools
+.PHONY: help tidy t test test-race fuzz fmt lint tools
 
 GO_PKGS   := $(shell go list -f {{.Dir}} ./...)
 
@@ -13,6 +13,12 @@ t: test
 test: tidy ## Run unit tests, alias: t
 	go test --cover -timeout=300s -parallel=16 $(GO_PKGS) && \
 	cd tests && go test --cover -timeout=300s -parallel=16 ./...
+
+test-race: tidy ## Run unit tests with the race detector
+	go test -race -timeout=300s -parallel=16 ./...
+
+fuzz: ## Run a short fuzz smoke test
+	go test -run '^$$' -fuzz '^FuzzRemoveCursorWhereExpr$$' -fuzztime=10s .
 
 tools:
 	go install golang.org/x/vuln/cmd/govulncheck@latest
