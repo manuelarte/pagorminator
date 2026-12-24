@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/manuelarte/pagorminator/pagegeneric"
+	"github.com/google/go-cmp/cmp"
+	"gorm.io/gorm/clause"
+
+	"github.com/manuelarte/pagorminator/pageshared"
 )
 
 func ExampleNew() {
@@ -142,7 +145,7 @@ func TestSetTotalElements(t *testing.T) {
 		},
 		"negative totalElements": {
 			totalElements: -1,
-			wantErr:       pagegeneric.TotalElementsNotValidError{TotalElements: -1},
+			wantErr:       pageshared.TotalElementsNotValidError{TotalElements: -1},
 		},
 	}
 
@@ -160,6 +163,70 @@ func TestSetTotalElements(t *testing.T) {
 	}
 }
 
+func TestCursorValuesNotValidErrorIs(t *testing.T) {
+	t.Parallel()
+
+	err := CursorValuesNotValidError{
+		CursorsHaveValues: []string{"id"},
+		CursorsNilValue:   []string{"price"},
+	}
+	matchingTarget := CursorValuesNotValidError{
+		CursorsHaveValues: []string{"id"},
+		CursorsNilValue:   []string{"price"},
+	}
+
+	var nilTarget *CursorValuesNotValidError
+
+	tests := map[string]struct {
+		target error
+		want   bool
+	}{
+		"matching value": {
+			target: matchingTarget,
+			want:   true,
+		},
+		"matching pointer": {
+			target: &matchingTarget,
+			want:   true,
+		},
+		"nil pointer": {
+			target: nilTarget,
+			want:   false,
+		},
+		"non-matching value": {
+			target: CursorValuesNotValidError{CursorsHaveValues: []string{"code"}},
+			want:   false,
+		},
+		"empty and nil slices": {
+			target: CursorValuesNotValidError{
+				CursorsHaveValues: []string{},
+				CursorsNilValue:   []string{},
+			},
+			want: false,
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := errors.Is(err, test.target); got != test.want {
+				t.Errorf("errors.Is(%v, %v) = %v, want %v", err, test.target, got, test.want)
+			}
+		})
+	}
+
+	if !errors.Is(
+		CursorValuesNotValidError{},
+		CursorValuesNotValidError{
+			CursorsHaveValues: []string{},
+			CursorsNilValue:   []string{},
+		},
+	) {
+		t.Error("errors.Is should treat nil and empty slices as equal")
+	}
+}
+
 func TestGetCursorsClone(t *testing.T) {
 	t.Parallel()
 
@@ -173,28 +240,64 @@ func TestGetCursorsClone(t *testing.T) {
 	}
 }
 
+func TestSetLatestQueryValuesClone(t *testing.T) {
+	t.Parallel()
+
+	pageRequest := Must(10, Asc("id", nil))
+	values := map[string]any{"id": 1}
+	pageRequest.SetLatestQueryValues(10, values)
+	values["id"] = 2
+
+	next, hasNext := pageRequest.Next()
+	if hasNext != true {
+		t.Fatalf("Next() = _, %v, want true", hasNext)
+	}
+
+	//nolint:testcomments // bug
+	if got := next.Cursors()[0].Value(); got != 1 {
+		t.Errorf("next cursor value = %v, want 1", got)
+	}
+}
+
 func TestBuildCursorWhere(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]struct {
-		cursors  []Cursor
-		wantSQL  string
-		wantVars []any
+		cursors []Cursor
+		want    clause.Expression
 	}{
 		"single asc": {
-			cursors:  []Cursor{Asc("id", 3)},
-			wantSQL:  "(id > ?)",
-			wantVars: []any{3},
+			cursors: []Cursor{Asc("id", 3)},
+			want: clause.Gt{
+				Column: clause.Column{Name: "id"},
+				Value:  3,
+			},
 		},
 		"single desc": {
-			cursors:  []Cursor{Desc("id", 3)},
-			wantSQL:  "(id < ?)",
-			wantVars: []any{3},
+			cursors: []Cursor{Desc("id", 3)},
+			want: clause.Lt{
+				Column: clause.Column{Name: "id"},
+				Value:  3,
+			},
 		},
 		"multi column mixed directions": {
-			cursors:  []Cursor{Asc("code", "A"), Desc("price", 10)},
-			wantSQL:  "(code > ?) OR (code = ? AND price < ?)",
-			wantVars: []any{"A", "A", 10},
+			cursors: []Cursor{Asc("code", "A"), Desc("price", 10)},
+			want: clause.OrConditions{Exprs: []clause.Expression{
+				clause.Gt{
+					Column: clause.Column{Name: "code"},
+					Value:  "A",
+				},
+				clause.AndConditions{Exprs: []clause.Expression{
+					clause.Eq{
+						Column: clause.Column{Name: "code"},
+						Value:  "A",
+					},
+					clause.Lt{
+						Column: clause.Column{Name: "price"},
+						Value:  10,
+					},
+				}},
+			}},
 		},
 	}
 
@@ -203,20 +306,10 @@ func TestBuildCursorWhere(t *testing.T) {
 			t.Parallel()
 
 			pageRequest := Must(5, test.cursors...)
-			gotSQL, gotVars := pageRequest.buildCursorWhere()
 
-			if gotSQL != test.wantSQL {
-				t.Fatalf("sql expected %q, got %q", test.wantSQL, gotSQL)
-			}
-
-			if len(gotVars) != len(test.wantVars) {
-				t.Fatalf("vars size expected %d, got %d", len(test.wantVars), len(gotVars))
-			}
-
-			for i := range test.wantVars {
-				if gotVars[i] != test.wantVars[i] {
-					t.Errorf("var[%d] = %v, want %v", i, gotVars[i], test.wantVars[i])
-				}
+			got := pageRequest.buildCursorWhere()
+			if diff := cmp.Diff(got, test.want); diff != "" {
+				t.Errorf("buildCursorWhere() mismatch (-want +got):\n%s", diff)
 			}
 		})
 	}
@@ -227,13 +320,13 @@ func TestNext(t *testing.T) {
 
 	tests := map[string]struct {
 		page *Pagination
-		want pagegeneric.PrevNextPossible
+		want pageshared.PrevNextPossible
 	}{
 		"no latest cursor values": {
 			page: &Pagination{
 				latestCursorValuesSet: false,
 			},
-			want: pagegeneric.PreviousCursorValuesNotSet,
+			want: pageshared.PreviousCursorValuesNotSet,
 		},
 		"no next page": {
 			page: &Pagination{
@@ -243,7 +336,25 @@ func TestNext(t *testing.T) {
 				latestLen:             5,
 				latestCursorValues:    map[string]any{"id": 1},
 			},
-			want: pagegeneric.NoNextPage,
+			want: pageshared.NoNextPage,
+		},
+		"no rows": {
+			page: &Pagination{
+				size:                  10,
+				latestCursorValuesSet: true,
+				latestLen:             0,
+				latestCursorValues:    map[string]any{"id": 1},
+			},
+			want: pageshared.NoNextPage,
+		},
+		"unpaged": {
+			page: &Pagination{
+				size:                  0,
+				latestCursorValuesSet: true,
+				latestLen:             10,
+				latestCursorValues:    map[string]any{},
+			},
+			want: pageshared.NoNextPage,
 		},
 		"success": {
 			page: &Pagination{
@@ -255,6 +366,16 @@ func TestNext(t *testing.T) {
 				latestCursorValues:    map[string]any{"id": 1},
 			},
 			want: true,
+		},
+		"missing latest cursor value": {
+			page: &Pagination{
+				size:                  10,
+				cursors:               []Cursor{Asc("id", 1)},
+				latestCursorValuesSet: true,
+				latestLen:             10,
+				latestCursorValues:    map[string]any{},
+			},
+			want: pageshared.PreviousCursorValuesNotSet,
 		},
 	}
 

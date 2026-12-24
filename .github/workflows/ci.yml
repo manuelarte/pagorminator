@@ -35,6 +35,13 @@ jobs:
       - name: Test
         run: go test ./... -coverprofile=./cover.out -covermode=atomic -coverpkg=./...
 
+      - name: Race test
+        run: make test-race
+
+      - name: Fuzz smoke test
+        if: matrix.go == 'stable'
+        run: make fuzz
+
       - name: Run examples
         run: make run-all
         working-directory: ./examples

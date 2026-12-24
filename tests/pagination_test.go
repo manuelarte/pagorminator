@@ -20,8 +20,8 @@ import (
 
 	"github.com/manuelarte/pagorminator"
 	"github.com/manuelarte/pagorminator/cursorpagination"
-	"github.com/manuelarte/pagorminator/pagegeneric"
 	"github.com/manuelarte/pagorminator/pagepagination"
+	"github.com/manuelarte/pagorminator/pageshared"
 )
 
 type createGormDBFunc func(ctx context.Context) (*gorm.DB, func(), error)
@@ -182,8 +182,8 @@ func TestSimplePagination(t *testing.T) {
 				},
 				"Simple pagination": {
 					pageRequests: []*pagepagination.Pagination{
-						pagepagination.Must(0, 2, pagegeneric.Asc("code")),
-						pagepagination.Must(1, 2, pagegeneric.Asc("code")),
+						pagepagination.Must(0, 2, pageshared.Asc("code")),
+						pagepagination.Must(1, 2, pageshared.Asc("code")),
 					},
 					cursorRequests: []*cursorpagination.Pagination{
 						cursorpagination.Must(2, cursorpagination.Asc("code", nil)),
@@ -202,7 +202,7 @@ func TestSimplePagination(t *testing.T) {
 				},
 				"Page 0/1, size 2, sort by id asc": {
 					pageRequests: []*pagepagination.Pagination{
-						pagepagination.Must(0, 2, pagegeneric.Asc("id")),
+						pagepagination.Must(0, 2, pageshared.Asc("id")),
 					},
 					cursorRequests: []*cursorpagination.Pagination{
 						cursorpagination.Must(2, cursorpagination.Asc("id", nil)),
@@ -216,7 +216,7 @@ func TestSimplePagination(t *testing.T) {
 				},
 				"Page 1/1, size 2, sort by id asc": {
 					pageRequests: []*pagepagination.Pagination{
-						pagepagination.Must(1, 2, pagegeneric.Asc("id")),
+						pagepagination.Must(1, 2, pageshared.Asc("id")),
 					},
 					cursorRequests: []*cursorpagination.Pagination{
 						cursorpagination.Must(2, cursorpagination.Asc("id", 2)),
@@ -230,7 +230,7 @@ func TestSimplePagination(t *testing.T) {
 				},
 				"Page 0/1, size 2, sort by id desc": {
 					pageRequests: []*pagepagination.Pagination{
-						pagepagination.Must(0, 2, pagegeneric.Desc("id")),
+						pagepagination.Must(0, 2, pageshared.Desc("id")),
 					},
 					cursorRequests: []*cursorpagination.Pagination{
 						cursorpagination.Must(2, cursorpagination.Desc("id", nil)),
@@ -385,8 +385,8 @@ func TestPaginationWithWhereAndSorts(t *testing.T) {
 					},
 					where: "price > 50",
 					pageRequests: []*pagepagination.Pagination{
-						pagepagination.Must(0, 1, pagegeneric.Asc("price")),
-						pagepagination.Must(1, 1, pagegeneric.Asc("price")),
+						pagepagination.Must(0, 1, pageshared.Asc("price")),
+						pagepagination.Must(1, 1, pageshared.Asc("price")),
 					},
 					cursorRequests: []*cursorpagination.Pagination{
 						cursorpagination.Must(1, cursorpagination.Asc("price", nil)),
@@ -410,8 +410,8 @@ func TestPaginationWithWhereAndSorts(t *testing.T) {
 					},
 					where: "price > 50",
 					pageRequests: []*pagepagination.Pagination{
-						pagepagination.Must(0, 1, pagegeneric.Desc("price")),
-						pagepagination.Must(1, 1, pagegeneric.Desc("price")),
+						pagepagination.Must(0, 1, pageshared.Desc("price")),
+						pagepagination.Must(1, 1, pageshared.Desc("price")),
 					},
 					cursorRequests: []*cursorpagination.Pagination{
 						cursorpagination.Must(1, cursorpagination.Desc("price", nil)),
@@ -498,7 +498,7 @@ func TestSimplePaginationUsingNext(t *testing.T) {
 			tests := map[string]struct {
 				size          int
 				cursorValues  []cursorpagination.Cursor
-				sort          pagegeneric.Sort
+				sort          pageshared.Sort
 				wantNextTimes int
 				want          [][]*TestStruct
 			}{
@@ -507,8 +507,8 @@ func TestSimplePaginationUsingNext(t *testing.T) {
 					cursorValues: []cursorpagination.Cursor{
 						cursorpagination.Asc("id", nil),
 					},
-					sort: pagegeneric.Sort{
-						pagegeneric.Asc("code"),
+					sort: pageshared.Sort{
+						pageshared.Asc("code"),
 					},
 					wantNextTimes: 2,
 					want: [][]*TestStruct{
@@ -722,7 +722,9 @@ func TestParametrizedSQLQueriesCursorPagination(t *testing.T) {
 				t.Fatalf("payload leaked into SQL for %q: %q", payload, querySQL)
 			}
 
-			if !strings.Contains(querySQL, "code > ?") {
+			var quotedColumn strings.Builder
+			tx.Dialector.QuoteTo(&quotedColumn, "code")
+			if !strings.Contains(querySQL, quotedColumn.String()+" > ?") {
 				t.Fatalf("expected placeholder comparison in SQL, got: %q", querySQL)
 			}
 
@@ -744,7 +746,7 @@ func TestParametrizedSQLQueriesCursorPagination(t *testing.T) {
 func testPaginationSequence(t *testing.T, db *gorm.DB, request pagorminator.Pagination, want [][]*TestStruct) {
 	t.Helper()
 
-	hasNext := pagegeneric.PrevNextPossible(true)
+	hasNext := pageshared.PrevNextPossible(true)
 	gotTimes := -1
 	for hasNext {
 		gotTimes++

@@ -9,7 +9,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
-	"github.com/manuelarte/pagorminator/pagegeneric"
+	"github.com/manuelarte/pagorminator/pageshared"
 )
 
 func ExampleNew() {
@@ -88,6 +88,16 @@ func TestCalculateTotalPages(t *testing.T) {
 			size:          2,
 			want:          2,
 		},
+		"zero size": {
+			totalElements: 4,
+			size:          0,
+			want:          0,
+		},
+		"maximum totalElements": {
+			totalElements: 9223372036854775807,
+			size:          1,
+			want:          9223372036854775807,
+		},
 	}
 
 	for name, test := range tests {
@@ -117,7 +127,7 @@ func TestSetTotalElements(t *testing.T) {
 		},
 		"negative totalElements": {
 			totalElements: -1,
-			expectedErr:   pagegeneric.TotalElementsNotValidError{TotalElements: -1},
+			expectedErr:   pageshared.TotalElementsNotValidError{TotalElements: -1},
 		},
 	}
 
@@ -141,11 +151,11 @@ func TestNext(t *testing.T) {
 
 	tests := map[string]struct {
 		original func() *Pagination
-		want     pagegeneric.PrevNextPossible
+		want     pageshared.PrevNextPossible
 	}{
 		"fails when total elements are not set": {
-			original: func() *Pagination { return Must(0, 2, pagegeneric.Asc("id")) },
-			want:     pagegeneric.NoTotalElements,
+			original: func() *Pagination { return Must(0, 2, pageshared.Asc("id")) },
+			want:     pageshared.NoTotalElements,
 		},
 		"fails when already at the last page": {
 			original: func() *Pagination {
@@ -154,7 +164,7 @@ func TestNext(t *testing.T) {
 
 				return p
 			},
-			want: pagegeneric.NoNextPage,
+			want: pageshared.NoNextPage,
 		},
 	}
 	for name, test := range tests {
@@ -175,7 +185,7 @@ func TestNext(t *testing.T) {
 	t.Run("returns next page and do not preserve configuration", func(t *testing.T) {
 		t.Parallel()
 
-		p := Must(0, 2, pagegeneric.Asc("id"), pagegeneric.Desc("price"))
+		p := Must(0, 2, pageshared.Asc("id"), pageshared.Desc("price"))
 		if err := p.SetTotalElements(5); err != nil {
 			t.Errorf("unexpected error setting total elements: %v", err)
 		}
@@ -188,9 +198,9 @@ func TestNext(t *testing.T) {
 		want := &Pagination{
 			page: 1,
 			size: 2,
-			sort: pagegeneric.Sort{
-				pagegeneric.Asc("id"),
-				pagegeneric.Desc("price"),
+			sort: pageshared.Sort{
+				pageshared.Asc("id"),
+				pageshared.Desc("price"),
 			},
 		}
 		if diff := cmp.Diff(

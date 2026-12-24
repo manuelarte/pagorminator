@@ -8,7 +8,8 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/manuelarte/pagorminator/cursorpagination"
-	"github.com/manuelarte/pagorminator/pagegeneric"
+	"github.com/manuelarte/pagorminator/internal"
+	"github.com/manuelarte/pagorminator/pageshared"
 )
 
 const (
@@ -72,23 +73,14 @@ func (p PaGorminator) count(db *gorm.DB) {
 }
 
 func (p PaGorminator) removeCursorWhereClause(tx *gorm.DB) {
-	cursorWhereSQLRaw, hasCursorWhereSQL := tx.Get(pagegeneric.PagorminatorCursorWhereSQL)
-	if !hasCursorWhereSQL {
+	cursorWhereRaw, hasCursorWhere := tx.Get(pageshared.PagorminatorCursorWhereClause)
+	if !hasCursorWhere {
 		return
 	}
 
-	cursorWhereSQL, ok := cursorWhereSQLRaw.(string)
-	if !ok || cursorWhereSQL == "" {
-		return
-	}
-
-	cursorWhereVarsRaw, hasCursorWhereVars := tx.Get(pagegeneric.PagorminatorCursorWhereVars)
-	if !hasCursorWhereVars {
-		return
-	}
-
-	cursorWhereVars, ok := cursorWhereVarsRaw.([]any)
-	if !ok {
+	switch cursorWhereRaw.(type) {
+	case internal.CursorWhereExpression, *internal.CursorWhereExpression:
+	default:
 		return
 	}
 
@@ -102,7 +94,7 @@ func (p PaGorminator) removeCursorWhereClause(tx *gorm.DB) {
 		return
 	}
 
-	filteredExpressions, removed := removeCursorWhereExpr(where.Exprs, cursorWhereSQL, cursorWhereVars)
+	filteredExpressions, removed := removeCursorWhereExpr(where.Exprs)
 	if !removed {
 		return
 	}
@@ -117,21 +109,24 @@ func (p PaGorminator) removeCursorWhereClause(tx *gorm.DB) {
 	tx.Statement.Clauses["WHERE"] = whereClause
 }
 
+type cursorWhereRemovalResult struct {
+	removed bool
+	keep    bool
+}
+
 func removeCursorWhereExpr(
 	expressions []clause.Expression,
-	cursorWhereSQL string,
-	cursorWhereVars []any,
 ) ([]clause.Expression, bool) {
 	filteredExpressions := make([]clause.Expression, 0, len(expressions))
 	removedAny := false
 
 	for _, expression := range expressions {
-		filteredExpression, removed, keep := removeExpression(expression, cursorWhereSQL, cursorWhereVars)
-		if removed {
+		filteredExpression, removeAndKeep := removeExpression(expression)
+		if removeAndKeep.removed {
 			removedAny = true
 		}
 
-		if keep {
+		if removeAndKeep.keep {
 			filteredExpressions = append(filteredExpressions, filteredExpression)
 		}
 	}
@@ -141,56 +136,55 @@ func removeCursorWhereExpr(
 
 func removeExpression(
 	expression clause.Expression,
-	cursorWhereSQL string,
-	cursorWhereVars []any,
-) (clause.Expression, bool, bool) {
-	switch expressionTyped := expression.(type) {
-	case clause.Expr:
-		if expressionTyped.SQL == cursorWhereSQL && reflect.DeepEqual(expressionTyped.Vars, cursorWhereVars) {
-			return nil, true, false
-		}
-	case clause.AndConditions:
-		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs, cursorWhereSQL, cursorWhereVars)
-		if !removed {
-			return expressionTyped, false, true
-		}
-
-		if len(filteredExpressions) == 0 {
-			return nil, true, false
-		}
-
-		expressionTyped.Exprs = filteredExpressions
-
-		return expressionTyped, true, true
-	case clause.OrConditions:
-		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs, cursorWhereSQL, cursorWhereVars)
-		if !removed {
-			return expressionTyped, false, true
-		}
-
-		if len(filteredExpressions) == 0 {
-			return nil, true, false
-		}
-
-		expressionTyped.Exprs = filteredExpressions
-
-		return expressionTyped, true, true
-	case clause.NotConditions:
-		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs, cursorWhereSQL, cursorWhereVars)
-		if !removed {
-			return expressionTyped, false, true
-		}
-
-		if len(filteredExpressions) == 0 {
-			return nil, true, false
-		}
-
-		expressionTyped.Exprs = filteredExpressions
-
-		return expressionTyped, true, true
+) (clause.Expression, cursorWhereRemovalResult) {
+	switch expression.(type) {
+	case internal.CursorWhereExpression, *internal.CursorWhereExpression:
+		return nil, cursorWhereRemovalResult{removed: true, keep: false}
 	}
 
-	return expression, false, true
+	switch expressionTyped := expression.(type) {
+	case clause.AndConditions:
+		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs)
+		if !removed {
+			return expressionTyped, cursorWhereRemovalResult{keep: true}
+		}
+
+		if len(filteredExpressions) == 0 {
+			return nil, cursorWhereRemovalResult{removed: true}
+		}
+
+		expressionTyped.Exprs = filteredExpressions
+
+		return expressionTyped, cursorWhereRemovalResult{removed: true, keep: true}
+	case clause.OrConditions:
+		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs)
+		if !removed {
+			return expressionTyped, cursorWhereRemovalResult{keep: true}
+		}
+
+		if len(filteredExpressions) == 0 {
+			return nil, cursorWhereRemovalResult{removed: true}
+		}
+
+		expressionTyped.Exprs = filteredExpressions
+
+		return expressionTyped, cursorWhereRemovalResult{removed: true, keep: true}
+	case clause.NotConditions:
+		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs)
+		if !removed {
+			return expressionTyped, cursorWhereRemovalResult{keep: true}
+		}
+
+		if len(filteredExpressions) == 0 {
+			return nil, cursorWhereRemovalResult{removed: true}
+		}
+
+		expressionTyped.Exprs = filteredExpressions
+
+		return expressionTyped, cursorWhereRemovalResult{removed: true, keep: true}
+	}
+
+	return expression, cursorWhereRemovalResult{keep: true}
 }
 
 func (p PaGorminator) cursorNext(db *gorm.DB) {
@@ -249,7 +243,7 @@ func (p PaGorminator) cursorNext(db *gorm.DB) {
 }
 
 func (p PaGorminator) getPageRequest(db *gorm.DB) (Pagination, bool) {
-	value, hasPagorminatorClause := db.Get(pagegeneric.PagorminatorClause)
+	value, hasPagorminatorClause := db.Get(pageshared.PagorminatorClause)
 	if !hasPagorminatorClause {
 		return nil, false
 	}
@@ -261,12 +255,10 @@ func (p PaGorminator) getPageRequest(db *gorm.DB) (Pagination, bool) {
 
 	countValue, okCount := db.Get(countKey)
 	if okCount {
-		return nil, false
-	}
-
-	isCount, hasCount := countValue.(bool)
-	if hasCount || isCount {
-		return nil, false
+		isCount, ok := countValue.(bool)
+		if ok && isCount {
+			return nil, false
+		}
 	}
 
 	return paginationClause, true

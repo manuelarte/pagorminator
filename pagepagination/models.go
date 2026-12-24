@@ -1,11 +1,10 @@
 package pagepagination
 
 import (
-	"math"
 	"slices"
 	"sync"
 
-	"github.com/manuelarte/pagorminator/pagegeneric"
+	"github.com/manuelarte/pagorminator/pageshared"
 )
 
 // Pagination Clause to apply pagination.
@@ -14,7 +13,7 @@ import (
 type Pagination struct {
 	page int
 	size int
-	sort pagegeneric.Sort
+	sort pageshared.Sort
 
 	mu               sync.RWMutex
 	totalElements    int64
@@ -28,7 +27,7 @@ type Pagination struct {
 //   - ErrPageCantBeNegative if the page value is below zero.
 //   - ErrSizeCantBeNegative if the size value is below zero.
 //   - ErrSizeNotAllowed if the size is zero and the page is greater than zero.
-func New(page, size int, orders ...pagegeneric.Order) (*Pagination, error) {
+func New(page, size int, orders ...pageshared.Order) (*Pagination, error) {
 	if page < 0 {
 		return nil, ErrPageCantBeNegative
 	}
@@ -41,14 +40,14 @@ func New(page, size int, orders ...pagegeneric.Order) (*Pagination, error) {
 		return nil, ErrSizeNotAllowed
 	}
 
-	sort := pagegeneric.NewSort(orders...)
+	sort := pageshared.NewSort(orders...)
 
 	return &Pagination{page: page, size: size, sort: sort}, nil
 }
 
 // Must Create page given page, size, and orders.
 // It returns the pagination object or panic if any error is encountered.
-func Must(page, size int, orders ...pagegeneric.Order) *Pagination {
+func Must(page, size int, orders ...pageshared.Order) *Pagination {
 	pagination, err := New(page, size, orders...)
 	if err != nil {
 		panic(err)
@@ -73,12 +72,21 @@ func (p *Pagination) Size() int {
 }
 
 // Sort Get the sort constraints.
-func (p *Pagination) Sort() pagegeneric.Sort {
+func (p *Pagination) Sort() pageshared.Sort {
 	return slices.Clone(p.sort)
 }
 
 // Offset Get the offset.
 func (p *Pagination) Offset() int {
+	if p.page <= 0 || p.size <= 0 {
+		return 0
+	}
+
+	maxInt := int(^uint(0) >> 1)
+	if p.page > maxInt/p.size {
+		return maxInt
+	}
+
 	return p.page * p.size
 }
 
@@ -108,7 +116,7 @@ func (p *Pagination) SetTotalElements(totalElements int64) error {
 	defer p.mu.Unlock()
 
 	if totalElements < 0 {
-		return pagegeneric.TotalElementsNotValidError{TotalElements: totalElements}
+		return pageshared.TotalElementsNotValidError{TotalElements: totalElements}
 	}
 
 	p.totalElementsSet = true
@@ -140,14 +148,14 @@ func (p *Pagination) IsTotalElementsSet() bool {
 // Cases in which the next page could not be retrieved:
 //   - pagegeneric.NoTotalElements if the total elements are not set.
 //   - pagegeneric.NoNextPage if there is no next page.
-func (p *Pagination) Next() (*Pagination, pagegeneric.PrevNextPossible) {
+func (p *Pagination) Next() (*Pagination, pageshared.PrevNextPossible) {
 	p.mu.RLock()
 	totalElementsSet := p.totalElementsSet
 	totalElements := p.totalElements
 	p.mu.RUnlock()
 
 	if !totalElementsSet {
-		return nil, pagegeneric.NoTotalElements
+		return nil, pageshared.NoTotalElements
 	}
 
 	totalPages := 1
@@ -155,9 +163,14 @@ func (p *Pagination) Next() (*Pagination, pagegeneric.PrevNextPossible) {
 		totalPages = calculateTotalPages(totalElements, p.size)
 	}
 
+	maxInt := int(^uint(0) >> 1)
+	if p.page >= maxInt {
+		return nil, pageshared.NoNextPage
+	}
+
 	nextPage := p.page + 1
 	if nextPage >= totalPages {
-		return nil, pagegeneric.NoNextPage
+		return nil, pageshared.NoNextPage
 	}
 
 	return Must(nextPage, p.size, p.Sort()...), true
@@ -168,23 +181,37 @@ func (p *Pagination) Next() (*Pagination, pagegeneric.PrevNextPossible) {
 // Cases in which the previous page could not be retrieved:
 //   - pagegeneric.NoTotalElements if the total elements are not set.
 //   - pagegeneric.NoPrevPage if there is no next page.
-func (p *Pagination) Prev() (*Pagination, pagegeneric.PrevNextPossible) {
+func (p *Pagination) Prev() (*Pagination, pageshared.PrevNextPossible) {
 	p.mu.RLock()
 	totalElementsSet := p.totalElementsSet
 	p.mu.RUnlock()
 
 	if !totalElementsSet {
-		return nil, pagegeneric.NoTotalElements
+		return nil, pageshared.NoTotalElements
 	}
 
 	prevPage := p.page - 1
 	if prevPage < 0 {
-		return nil, pagegeneric.NoPrevPage
+		return nil, pageshared.NoPrevPage
 	}
 
 	return Must(prevPage, p.size, p.Sort()...), true
 }
 
 func calculateTotalPages(totalElements int64, size int) int {
-	return int(math.Ceil(float64(totalElements) / float64(size)))
+	if totalElements <= 0 || size <= 0 {
+		return 0
+	}
+
+	pages := totalElements / int64(size)
+	if totalElements%int64(size) != 0 {
+		pages++
+	}
+
+	maxInt := int64(^uint(0) >> 1)
+	if pages > maxInt {
+		return int(maxInt)
+	}
+
+	return int(pages)
 }

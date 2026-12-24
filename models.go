@@ -5,8 +5,8 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/manuelarte/pagorminator/cursorpagination"
-	"github.com/manuelarte/pagorminator/pagegeneric"
 	"github.com/manuelarte/pagorminator/pagepagination"
+	"github.com/manuelarte/pagorminator/pageshared"
 )
 
 var (
@@ -33,7 +33,7 @@ type (
 		// Examples of cases can't be retrieved:
 		//   - No next page
 		//   - The total elements are not set
-		Next() (P, pagegeneric.PrevNextPossible)
+		Next() (P, pageshared.PrevNextPossible)
 	}
 
 	// Prever is the interface that indicates that you can ask for the previous page.
@@ -43,7 +43,7 @@ type (
 		// Examples of cases can't be retrieved:
 		//   - No previous page
 		//   - The total elements are not set
-		Prev() (P, pagegeneric.PrevNextPossible)
+		Prev() (P, pageshared.PrevNextPossible)
 	}
 
 	// PaginationCountResponse is the interface that contains the information after a count query.

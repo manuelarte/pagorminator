@@ -7,8 +7,8 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/manuelarte/pagorminator"
-	"github.com/manuelarte/pagorminator/pagegeneric"
 	"github.com/manuelarte/pagorminator/pagepagination"
+	"github.com/manuelarte/pagorminator/pageshared"
 )
 
 type Product struct {
@@ -35,7 +35,7 @@ func main() {
 	fmt.Printf("2 products created\n")
 
 	var products []*Product
-	pageRequest, _ := pagepagination.New(0, 1, pagegeneric.Desc("price"))
+	pageRequest, _ := pagepagination.New(0, 1, pageshared.Desc("price"))
 	db.Clauses(pageRequest).Find(&products)
 
 	totalElements, _ := pageRequest.TotalElements()

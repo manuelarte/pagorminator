@@ -4,20 +4,20 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
-	"github.com/manuelarte/pagorminator/pagegeneric"
+	"github.com/manuelarte/pagorminator/pageshared"
 )
 
 // ModifyStatement Modify the query clause to apply pagination.
 func (p *Pagination) ModifyStatement(stm *gorm.Statement) {
 	tx := stm.DB
-	tx.Set(pagegeneric.PagorminatorClause, p)
+	tx.Set(pageshared.PagorminatorClause, p)
 
 	if !p.IsUnPaged() {
 		tx = tx.Limit(p.size).Offset(p.Offset())
 	}
 
 	if p.IsSort() {
-		tx.Order(p.sort.String())
+		tx.Clauses(p.sort.GormClause())
 	}
 }
 

@@ -1,4 +1,4 @@
-package pagegeneric
+package pageshared
 
 import (
 	"fmt"
