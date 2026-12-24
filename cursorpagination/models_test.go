@@ -173,6 +173,25 @@ func TestGetCursorsClone(t *testing.T) {
 	}
 }
 
+func TestSetLatestQueryValuesClone(t *testing.T) {
+	t.Parallel()
+
+	pageRequest := Must(10, Asc("id", nil))
+	values := map[string]any{"id": 1}
+	pageRequest.SetLatestQueryValues(10, values)
+	values["id"] = 2
+
+	next, hasNext := pageRequest.Next()
+	if hasNext != true {
+		t.Fatalf("Next() = _, %v, want true", hasNext)
+	}
+
+	//nolint:testcomments // bug
+	if got := next.Cursors()[0].Value(); got != 1 {
+		t.Errorf("next cursor value = %v, want 1", got)
+	}
+}
+
 func TestBuildCursorWhere(t *testing.T) {
 	t.Parallel()
 
@@ -245,6 +264,24 @@ func TestNext(t *testing.T) {
 			},
 			want: pagegeneric.NoNextPage,
 		},
+		"no rows": {
+			page: &Pagination{
+				size:                  10,
+				latestCursorValuesSet: true,
+				latestLen:             0,
+				latestCursorValues:    map[string]any{"id": 1},
+			},
+			want: pagegeneric.NoNextPage,
+		},
+		"unpaged": {
+			page: &Pagination{
+				size:                  0,
+				latestCursorValuesSet: true,
+				latestLen:             10,
+				latestCursorValues:    map[string]any{},
+			},
+			want: pagegeneric.NoNextPage,
+		},
 		"success": {
 			page: &Pagination{
 				size:                  10,
@@ -255,6 +292,16 @@ func TestNext(t *testing.T) {
 				latestCursorValues:    map[string]any{"id": 1},
 			},
 			want: true,
+		},
+		"missing latest cursor value": {
+			page: &Pagination{
+				size:                  10,
+				cursors:               []Cursor{Asc("id", 1)},
+				latestCursorValuesSet: true,
+				latestLen:             10,
+				latestCursorValues:    map[string]any{},
+			},
+			want: pagegeneric.PreviousCursorValuesNotSet,
 		},
 	}
 

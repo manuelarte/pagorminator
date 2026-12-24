@@ -1,7 +1,6 @@
 package pagepagination
 
 import (
-	"math"
 	"slices"
 	"sync"
 
@@ -79,6 +78,15 @@ func (p *Pagination) Sort() pagegeneric.Sort {
 
 // Offset Get the offset.
 func (p *Pagination) Offset() int {
+	if p.page <= 0 || p.size <= 0 {
+		return 0
+	}
+
+	maxInt := int(^uint(0) >> 1)
+	if p.page > maxInt/p.size {
+		return maxInt
+	}
+
 	return p.page * p.size
 }
 
@@ -155,6 +163,11 @@ func (p *Pagination) Next() (*Pagination, pagegeneric.PrevNextPossible) {
 		totalPages = calculateTotalPages(totalElements, p.size)
 	}
 
+	maxInt := int(^uint(0) >> 1)
+	if p.page >= maxInt {
+		return nil, pagegeneric.NoNextPage
+	}
+
 	nextPage := p.page + 1
 	if nextPage >= totalPages {
 		return nil, pagegeneric.NoNextPage
@@ -186,5 +199,19 @@ func (p *Pagination) Prev() (*Pagination, pagegeneric.PrevNextPossible) {
 }
 
 func calculateTotalPages(totalElements int64, size int) int {
-	return int(math.Ceil(float64(totalElements) / float64(size)))
+	if totalElements <= 0 || size <= 0 {
+		return 0
+	}
+
+	pages := totalElements / int64(size)
+	if totalElements%int64(size) != 0 {
+		pages++
+	}
+
+	maxInt := int64(^uint(0) >> 1)
+	if pages > maxInt {
+		return int(maxInt)
+	}
+
+	return int(pages)
 }

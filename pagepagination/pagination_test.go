@@ -88,6 +88,16 @@ func TestCalculateTotalPages(t *testing.T) {
 			size:          2,
 			want:          2,
 		},
+		"zero size": {
+			totalElements: 4,
+			size:          0,
+			want:          0,
+		},
+		"maximum totalElements": {
+			totalElements: 9223372036854775807,
+			size:          1,
+			want:          9223372036854775807,
+		},
 	}
 
 	for name, test := range tests {

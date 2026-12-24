@@ -261,12 +261,10 @@ func (p PaGorminator) getPageRequest(db *gorm.DB) (Pagination, bool) {
 
 	countValue, okCount := db.Get(countKey)
 	if okCount {
-		return nil, false
-	}
-
-	isCount, hasCount := countValue.(bool)
-	if hasCount || isCount {
-		return nil, false
+		isCount, ok := countValue.(bool)
+		if ok && isCount {
+			return nil, false
+		}
 	}
 
 	return paginationClause, true

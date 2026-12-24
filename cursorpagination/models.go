@@ -1,6 +1,7 @@
 package cursorpagination
 
 import (
+	"maps"
 	"slices"
 	"sync"
 
@@ -156,7 +157,9 @@ func (p *Pagination) SetLatestQueryValues(latestLen int, latestCursorValues map[
 
 	p.latestCursorValuesSet = true
 	p.latestLen = latestLen
-	p.latestCursorValues = latestCursorValues
+
+	p.latestCursorValues = make(map[string]any, len(latestCursorValues))
+	maps.Copy(p.latestCursorValues, latestCursorValues)
 }
 
 // Next Get the next cursor pagination request.
@@ -172,15 +175,20 @@ func (p *Pagination) Next() (*Pagination, pagegeneric.PrevNextPossible) {
 		return nil, pagegeneric.PreviousCursorValuesNotSet
 	}
 
-	if p.latestLen < p.size {
+	if p.size <= 0 || p.latestLen <= 0 || p.latestLen < p.size {
 		return nil, pagegeneric.NoNextPage
 	}
 
 	newCursors := make([]Cursor, len(p.cursors))
 	for i, c := range p.cursors {
+		value, exists := p.latestCursorValues[c.Column()]
+		if !exists {
+			return nil, pagegeneric.PreviousCursorValuesNotSet
+		}
+
 		newCursors[i] = Cursor{
 			order: c.order,
-			value: p.latestCursorValues[c.Column()],
+			value: value,
 		}
 	}
 
