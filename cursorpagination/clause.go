@@ -13,7 +13,7 @@ func (p *Pagination) ModifyStatement(stm *gorm.Statement) {
 	tx.Set(pageshared.PagorminatorClause, p)
 
 	if p.hasCursorValues() {
-		cursorWhereClause := p.buildCursorWhere()
+		cursorWhereClause := pageshared.NewCursorWhereExpression(p.buildCursorWhere())
 		tx.Set(pageshared.PagorminatorCursorWhereClause, cursorWhereClause)
 		tx = tx.Where(cursorWhereClause)
 	}

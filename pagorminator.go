@@ -77,8 +77,7 @@ func (p PaGorminator) removeCursorWhereClause(tx *gorm.DB) {
 		return
 	}
 
-	cursorWhere, ok := cursorWhereRaw.(clause.Expression)
-	if !ok {
+	if _, ok := cursorWhereRaw.(pageshared.CursorWhereExpression); !ok {
 		return
 	}
 
@@ -92,7 +91,7 @@ func (p PaGorminator) removeCursorWhereClause(tx *gorm.DB) {
 		return
 	}
 
-	filteredExpressions, removed := removeCursorWhereExpr(where.Exprs, cursorWhere)
+	filteredExpressions, removed := removeCursorWhereExpr(where.Exprs)
 	if !removed {
 		return
 	}
@@ -109,13 +108,12 @@ func (p PaGorminator) removeCursorWhereClause(tx *gorm.DB) {
 
 func removeCursorWhereExpr(
 	expressions []clause.Expression,
-	cursorWhere clause.Expression,
 ) ([]clause.Expression, bool) {
 	filteredExpressions := make([]clause.Expression, 0, len(expressions))
 	removedAny := false
 
 	for _, expression := range expressions {
-		filteredExpression, removed, keep := removeExpression(expression, cursorWhere)
+		filteredExpression, removed, keep := removeExpression(expression)
 		if removed {
 			removedAny = true
 		}
@@ -130,15 +128,14 @@ func removeCursorWhereExpr(
 
 func removeExpression(
 	expression clause.Expression,
-	cursorWhere clause.Expression,
 ) (clause.Expression, bool, bool) {
-	if reflect.DeepEqual(expression, cursorWhere) {
+	if _, ok := expression.(pageshared.CursorWhereExpression); ok {
 		return nil, true, false
 	}
 
 	switch expressionTyped := expression.(type) {
 	case clause.AndConditions:
-		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs, cursorWhere)
+		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs)
 		if !removed {
 			return expressionTyped, false, true
 		}
@@ -151,7 +148,7 @@ func removeExpression(
 
 		return expressionTyped, true, true
 	case clause.OrConditions:
-		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs, cursorWhere)
+		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs)
 		if !removed {
 			return expressionTyped, false, true
 		}
@@ -164,7 +161,7 @@ func removeExpression(
 
 		return expressionTyped, true, true
 	case clause.NotConditions:
-		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs, cursorWhere)
+		filteredExpressions, removed := removeCursorWhereExpr(expressionTyped.Exprs)
 		if !removed {
 			return expressionTyped, false, true
 		}
