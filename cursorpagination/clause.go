@@ -4,6 +4,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/manuelarte/pagorminator/internal"
 	"github.com/manuelarte/pagorminator/pageshared"
 )
 
@@ -13,7 +14,7 @@ func (p *Pagination) ModifyStatement(stm *gorm.Statement) {
 	tx.Set(pageshared.PagorminatorClause, p)
 
 	if p.hasCursorValues() {
-		cursorWhereClause := pageshared.NewCursorWhereExpression(p.buildCursorWhere())
+		cursorWhereClause := internal.NewCursorWhereExpression(p.buildCursorWhere())
 		tx.Set(pageshared.PagorminatorCursorWhereClause, cursorWhereClause)
 		tx = tx.Where(cursorWhereClause)
 	}

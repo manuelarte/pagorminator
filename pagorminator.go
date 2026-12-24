@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/manuelarte/pagorminator/cursorpagination"
+	"github.com/manuelarte/pagorminator/internal"
 	"github.com/manuelarte/pagorminator/pageshared"
 )
 
@@ -77,7 +78,7 @@ func (p PaGorminator) removeCursorWhereClause(tx *gorm.DB) {
 		return
 	}
 
-	if _, ok := cursorWhereRaw.(pageshared.CursorWhereExpression); !ok {
+	if _, ok := cursorWhereRaw.(internal.CursorWhereExpression); !ok {
 		return
 	}
 
@@ -129,7 +130,7 @@ func removeCursorWhereExpr(
 func removeExpression(
 	expression clause.Expression,
 ) (clause.Expression, bool, bool) {
-	if _, ok := expression.(pageshared.CursorWhereExpression); ok {
+	if _, ok := expression.(internal.CursorWhereExpression); ok {
 		return nil, true, false
 	}
 
