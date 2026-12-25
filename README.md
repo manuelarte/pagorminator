@@ -23,11 +23,11 @@ go get -u -v github.com/manuelarte/pagorminator
 #### Page Pagination Basic Usage
 
 ```go
-// Initialize GORM with PaGorminator plugin
 db, err := gorm.Open(sqlite.Open("file:mem?mode=memory&cache=shared"), &gorm.Config{})
 if err != nil {
     panic("failed to connect database")
 }
+// Initialize GORM with PaGorminator plugin
 db.Use(pagorminator.PaGorminator{})
 
 // Create a page request (page 0, size 10)
@@ -67,15 +67,27 @@ You can add sorting to your pagination request:
 
 ```go
 // Single sort criterion
-pageRequest, err := pagepagination.New(0, 10, pagegeneric.Desc("id"))
+pageRequest, err := pagepagination.New(0, 10, pageshared.Desc("id"))
 
 // Multiple sort criteria
 pageRequest, err = pagepagination.New(
   0,
   10,
-  pagegeneric.Asc("name"),
-  pagegeneric.Desc("price"),
+  pageshared.Asc("name"),
+  pageshared.Desc("price"),
 )
+```
+
+`pageshared.Asc` and `pageshared.Desc` define sort orders for page pagination.
+
+Once a query has populated the total element count, `Next()` and `Prev()` return
+the adjacent page request and whether that page exists:
+
+```go
+nextPage, hasNext := pageRequest.Next()
+if hasNext {
+    // Run the query with db.Clauses(nextPage).
+}
 ```
 
 ##### Unpaged Requests
@@ -93,36 +105,35 @@ db.Clauses(unpaged).Find(&products)
 #### Cursor Pagination Basic Usage
 
 ```go
-// Initialize GORM with PaGorminator plugin
 db, err := gorm.Open(sqlite.Open("file:mem?mode=memory&cache=shared"), &gorm.Config{})
 if err != nil {
-panic("failed to connect database")
+    panic("failed to connect database")
 }
+// Initialize GORM with PaGorminator plugin
 db.Use(pagorminator.PaGorminator{})
 
 var products []*Product
 
-// first page with cursor ordering
+// Start with a nil cursor value to fetch the first page.
 firstPage := cursorpagination.Must(10, cursorpagination.Asc("id", nil))
 if err := db.Clauses(firstPage).Find(&products).Error; err != nil {
     // Handle error
 }
 
-// next page after id 100
-nextPage := cursorpagination.Must(10, cursorpagination.Asc("id", 100))
-if err := db.Clauses(nextPage).Find(&products).Error; err != nil {
-    // Handle error
+// Next derives the cursor from the last row returned by the first query.
+nextPage, hasNext := firstPage.Next()
+if hasNext {
+    products = nil
+    if err := db.Clauses(nextPage).Find(&products).Error; err != nil {
+        // Handle error
+    }
 }
 
-// multi-column cursor pagination
-multiColumnPage := cursorpagination.Must(
-  10,
-  cursorpagination.Asc("code", "A42"),
-  cursorpagination.Desc("price", 100),
+// Multi-column cursor pagination supports a cursor for each ordered column.
+multiColumnPage := cursorpagination.Must(10,
+    cursorpagination.Asc("code", nil),
+    cursorpagination.Desc("price", nil),
 )
-if err := db.Clauses(multiColumnPage).Find(&products).Error; err != nil {
-    // Handle error
-}
 ```
 
 #### Cursor Pagination Parameters
@@ -132,8 +143,13 @@ The pagination needs the following data:
 + `size`: page size, e.g. `10`
 + `cursors`: the cursor values to apply, the column, value and sort direction.
 
-**The plugin will automatically calculate the total number of elements**.
-Use `TotalElements()` to get the total and whether it has been set.
+After running a query, `Next()` uses the last returned row
+to build the next cursor request;
+it reports  no next page when fewer than `size` rows were returned.
+
+The plugin also calculates the total number of elements, excluding the cursor
+boundary but respecting other query filters. Use `TotalElements()` to get the
+total and whether it has been set.
 
 ### Debug Mode
 
