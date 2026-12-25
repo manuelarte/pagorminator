@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0](https://github.com/manuelarte/pagorminator/compare/v0.3.0...v1.0.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* big changes
+
+### Code Refactoring
+
+* big changes ([1ba522f](https://github.com/manuelarte/pagorminator/commit/1ba522f7bb03fb3060cbd69394b24f6781a8d326))
+
 ## [0.3.0](https://github.com/manuelarte/pagorminator/compare/v0.2.2...v0.3.0) (2026-09-01)
 
 
